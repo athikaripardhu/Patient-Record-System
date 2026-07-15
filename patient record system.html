@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered Patient Record Management System (PRMS)</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        border: "hsl(240 5.9% 90%)",
+                        "border-dark": "hsl(240 3.7% 15.9%)",
+                        background: "hsl(0 0% 100%)",
+                        foreground: "hsl(240 10% 3.9%)",
+                        primary: {
+                            DEFAULT: "hsl(240 5.9% 10%)",
+                            foreground: "hsl(0 0% 98%)"
+                        },
+                        muted: {
+                            DEFAULT: "hsl(240 4.8% 95.9%)",
+                            foreground: "hsl(240 3.8% 46.1%)"
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0b0f19; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-50 min-h-screen selection:bg-indigo-500 selection:text-white">
+    <div id="prms-root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        // ====================================================================
+        // RELATIONAL SEED DATA & MOCK DATABASE ENGINE
+        // ====================================================================
+        const initialPatients = [
+            { id: "PT-9021", name: "Sarah Jenkins", age: 64, gender: "Female", bloodGroup: "O+", phone: "+1 (555) 019-2834", condition: "Type 2 Diabetes", allergy: "Penicillin", admitted: "2026-07-08", doctorId: "DOC-01", status: "Inpatient", vitals: { bp: "135/82", hr: 74, temp: "98.6°F", bmi: 28.2 } },
+            { id: "PT-4412", name: "Marcus Vance", age: 45, gender: "Male", bloodGroup: "A-", phone: "+1 (555) 014-9921", condition: "Hypertension", allergy: "Sulfa Drugs", admitted: "2026-07-09", doctorId: "DOC-02", status: "Outpatient", vitals: { bp: "142/90", hr: 82, temp: "99.1°F", bmi: 24.5 } },
+            { id: "PT-7721", name: "Elena Rostova", age: 31, gender: "Female", bloodGroup: "B+", phone: "+1 (555) 012-3344", condition: "Acute Appendicitis", allergy: "None", admitted: "2026-07-09", doctorId: "DOC-01", status: "Inpatient", vitals: { bp: "118/75", hr: 90, temp: "101.4°F", bmi: 21.0 } }
+        ];
+
+        const initialDoctors = [
+            { id: "DOC-01", name: "Dr. Aris Thorne", specialization: "Endocrinology", dept: "Internal Medicine", available: true, fee: 150 },
+            { id: "DOC-02", name: "Dr. Clara Mendoza", specialization: "Cardiology", dept: "Cardiovascular Sciences", available: true, fee: 200 },
+            { id: "DOC-03", name: "Dr. Jenson Kwok", specialization: "General Surgery", dept: "Surgical Operations", available: false, fee: 250 }
+        ];
+
+        const initialPharmacy = [
+            { id: "MED-001", name: "Metformin 500mg", category: "Antidiabetic", stock: 1420, minStock: 200, price: 12.50, expiry: "2027-12-01" },
+            { id: "MED-002", name: "Lisinopril 10mg", category: "Antihypertensive", stock: 85, minStock: 100, price: 18.00, expiry: "2026-09-15" },
+            { id: "MED-003", name: "Amoxicillin 250mg", category: "Antibiotic", stock: 640, minStock: 150, price: 22.10, expiry: "2028-03-22" }
+        ];
+
+        const initialLabReports = [
+            { id: "LAB-881", patientName: "Sarah Jenkins", test: "HbA1c Blood Panel", status: "Completed", result: "7.4%", urgency: "Normal", timestamp: "2026-07-09" },
+            { id: "LAB-882", patientName: "Marcus Vance", test: "Lipid Profile", status: "Pending", result: "In Analysis", urgency: "Routine", timestamp: "2026-07-09" }
+        ];
+
+        const initialLogs = [
+            { timestamp: "2026-07-09 18:32:11", user: "Admin", action: "User session authorized via OAuth2/JWT JWT_HS256", ip: "192.168.1.45" },
+            { timestamp: "2026-07-09 18:45:02", user: "Dr. Thorne", action: "Accessed EHR file encrypted partition PT-9021", ip: "10.0.4.112" }
+        ];
+
+        // ====================================================================
+        // MAIN INTEGRATED SYSTEM COMPONENT
+        // ====================================================================
+        function App() {
+            // RBAC States
+            const roles = ["Super Admin", "Doctor", "Nurse", "Receptionist", "Laboratory Staff", "Pharmacist", "Patient"];
+            const [currentRole, setCurrentRole] = useState("Super Admin");
+            const [activeModule, setActiveModule] = useState("dashboard");
+
+            // DB Context Store Simulation
+            const [patients, setPatients] = useState(initialPatients);
+            const [pharmacy, setPharmacy] = useState(initialPharmacy);
+            const [labReports, setLabReports] = useState(initialLabReports);
+            const [auditLogs, setAuditLogs] = useState(initialLogs);
+
+            // Functional Feature States
+            const [searchQuery, setSearchQuery] = useState("");
+            const [nlpQuery, setNlpQuery] = useState("");
+            const [nlpResults, setNlpResults] = useState(null);
+            const [toast, setToast] = useState(null);
+
+            // Diagnostics and AI Modules States
+            const [symptomInput, setSymptomInput] = useState("");
+            const [symptomAnalysis, setSymptomAnalysis] = useState(null);
+            const [chatMessages, setChatMessages] = useState([
+                { sender: "ai", text: "PRMS Medical AI Engine initialized. Secure clinical endpoints verified. How can I assist you with patient history today?" }
+            ]);
+            const [chatInput, setChatInput] = useState("");
+            const [ocrFile, setOcrFile] = useState("");
+            const [ocrResult, setOcrResult] = useState(null);
+
+            // New Patient Form state
+            const [newPatient, setNewPatient] = useState({ name: "", age: "", gender: "Male", bloodGroup: "O+", condition: "", allergy: "", status: "Outpatient" });
+
+            const showToast = (msg, type = "success") => {
+                setToast({ msg, type });
+                setTimeout(() => setToast(null), 4000);
+            };
+
+            const pushAuditLog = (action, user = currentRole) => {
+                const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
+                const mockIp = `192.168.1.${Math.floor(Math.random() * 254) + 1}`;
+                setAuditLogs(prev => [{ timestamp: now, user, action, ip: mockIp }, ...prev]);
+            };
+
+            const runNlpSearch = (e) => {
+                e.preventDefault();
+                if (!nlpQuery.trim()) return;
+                
+                pushAuditLog(`Executed AI Natural Language Query: "${nlpQuery}"`);
+                const queryLower = nlpQuery.toLowerCase();
+                
+                let matches = [];
+                if (queryLower.includes("diabetic") || queryLower.includes("sugar") || queryLower.includes("60")) {
+                    matches = patients.filter(p => p.condition.toLowerCase().includes("diabet") || p.age > 60);
+                } else if (queryLower.includes("hypertension") || queryLower.includes("blood pressure")) {
+                    matches = patients.filter(p => p.condition.toLowerCase().includes("hyper"));
+                } else if (queryLower.includes("o positive") || queryLower.includes("o+")) {
+                    matches = patients.filter(p => p.bloodGroup === "O+");
+                } else if (queryLower.includes("penicillin") || queryLower.includes("allergy")) {
+                    matches = patients.filter(p => p.allergy.toLowerCase().includes("penicillin"));
+                } else {
+                    matches = patients.filter(p => p.name.toLowerCase().includes(queryLower));
+                }
+
+                setNlpResults(matches);
+                showToast(`AI classified prompt and returned ${matches.length} matching EHR documents.`);
+            };
+
+            const checkSymptoms = (e) => {
+                e.preventDefault();
+                if (!symptomInput.trim()) return;
+
+                pushAuditLog(`Requested AI Clinical Symptom Assessment`);
+                const text = symptomInput.toLowerCase();
+                let output = {
+                    conditions: ["General Viral Prodrome"],
+                    dept: "General Medicine / Primary Care",
+                    urgency: "Routine Assessment",
+                    advice: "Maintain fluid hydration, monitor oral temperatures, and follow up if symptoms escalate or persist past 48 hours."
+                };
+
+                if (text.includes("fever") && text.includes("cough") && text.includes("body pain")) {
+                    output = {
+                        conditions: ["Influenza Virus Complex", "Upper Respiratory Infection Syndrome"],
+                        dept: "Internal Medicine / Pulmonology",
+                        urgency: "Moderate Priority",
+                        advice: "Schedule diagnostic PCR panel mapping. Rest isolated and track blood oxygen saturation levels."
+                    };
+                } else if (text.includes("chest pain") || text.includes("shortness of breath")) {
+                    output = {
+                        conditions: ["Acute Coronary Syndrome Rule-Out", "Myocardial Ischemia Pathologies"],
+                        dept: "Emergency Critical Care / Cardiology",
+                        urgency: "IMMEDIATE EMERGENCY RESPONSE",
+                        advice: "Cease physical exertion entirely. Proceed directly to the nearest urgent care center or call emergency dispatch immediately."
+                    };
+                }
+
+                setSymptomAnalysis(output);
+                showToast("Symptom checking complete", "info");
+            };
+
+            const processOcr = (type) => {
+                setOcrFile(type);
+                showToast(`Extracting high-resolution data layers from simulated ${type}...`);
+                
+                setTimeout(() => {
+                    let resultMock = {
+                        findings: "Leukocytosis with microcytic hypochromic red cells metrics.",
+                        abnormal: "WBC Count: 14.2 x10^3/µL (Elevated), Hemoglobin: 10.5 g/dL (Low)",
+                        summary: "Mild anemia profile coupled with active secondary inflammatory or infectious responsive path.",
+                        questions: "Assess iron structural stores and confirm if acute bone marrow or systemic infections are current."
+                    };
+
+                    if (type === "MRI Brain Scaffold Scan") {
+                        resultMock = {
+                            findings: "T2 hyperintensities noticed localized near bilateral deep white matter vectors.",
+                            abnormal: "Nonspecific chronic microvascular gliosis variants detected.",
+                            summary: "Ischemic remodeling signs within expectancies for age criteria. No acute major vascular occlusion.",
+                            questions: "Correlate with long-term systolic history logs to optimize antihypertensive parameters."
+                        };
+                    }
+
+                    setOcrResult(resultMock);
+                    pushAuditLog(`Processed Document Extraction Core OCR Layout for ${type}`);
+                }, 800);
+            };
+
+            const sendChatMessage = (e) => {
+                e.preventDefault();
+                if (!chatInput.trim()) return;
+
+                const userText = chatInput;
+                setChatMessages(prev => [...prev, { sender: "user", text: userText }]);
+                setChatInput("");
+
+                setTimeout(() => {
+                    let botReply = "The clinical records partition does not contain clear structural endpoints for that specific criteria. Please clarify the diagnostic query.";
+                    const txt = userText.toLowerCase();
+
+                    if (txt.includes("timing") || txt.includes("hours")) {
+                        botReply = "The central hospital outpatient clinics run Monday through Friday from 08:00 to 20:00. Emergency operational theaters remain available 24/7/365.";
+                    } else if (txt.includes("doctor") || txt.includes("available")) {
+                        botReply = `Active specialized consultants checked: Dr. Thorne (${initialDoctors[0].available ? 'Available' : 'Busy'}), Dr. Mendoza (${initialDoctors[1].available ? 'Available' : 'Busy'}).`;
+                    } else if (txt.includes("metformin") || txt.includes("medicine")) {
+                        botReply = `Pharmacy current stock verified: Metformin 500mg currently maintains ${pharmacy[0].stock} functional units inside active inventory.`;
+                    } else if (txt.includes("sarah") || txt.includes("jenkins")) {
+                        botReply = `EHR Document Pulled: Sarah Jenkins (${initialPatients[0].id}), age 64. Diagnostic Profile flags Type 2 Diabetes. Current critical vitals read BP: ${initialPatients[0].vitals.bp}, Heart Rate: ${initialPatients[0].vitals.hr} BPM.`;
+                    }
+
+                    setChatMessages(prev => [...prev, { sender: "ai", text: botReply }]);
+                }, 600);
+            };
+
+            const addPatientRecord = (e) => {
+                e.preventDefault();
+                if (!newPatient.name || !newPatient.condition) {
+                    showToast("Please provide patient name and diagnostic summary configuration fields.", "error");
+                    return;
+                }
+                const created = {
+                    id: `PT-${Math.floor(1000 + Math.random() * 9000)}`,
+                    name: newPatient.name,
+                    age: parseInt(newPatient.age) || 35,
+                    gender: newPatient.gender,
+                    bloodGroup: newPatient.bloodGroup,
+                    phone: "+1 (555) 011-2299",
+                    condition: newPatient.condition,
+                    allergy: newPatient.allergy || "None Documented",
+                    admitted: new Date().toISOString().split('T')[0],
+                    doctorId: "DOC-01",
+                    status: newPatient.status,
+                    vitals: { bp: "120/80", hr: 72, temp: "98.6°F", bmi: 23.4 }
+                };
+
+                setPatients([created, ...patients]);
+                pushAuditLog(`Created structural Patient EHR Master record ${created.id}`);
+                showToast(`EHR Asset finalized for ${created.name}. Secure tokens distributed.`);
+                setNewPatient({ name: "", age: "", gender: "Male", bloodGroup: "O+", condition: "", allergy: "", status: "Outpatient" });
+            };
+
+            return (
+                <div className="flex flex-col min-h-screen bg-gray-950 text-gray-100">
+                    
+                    {/* SYSTEM NOTIFICATION TOAST BAR */}
+                    {toast && (
+                        <div className={`fixed top-4 right-4 z-50 flex items-center gap-3 px-4 py-3 rounded-xl border text-xs shadow-2xl transition-all duration-300 ${
+                            toast.type === 'error' ? 'bg-red-950/90 border-red-800 text-red-200' :
+                            toast.type === 'info' ? 'bg-blue-950/90 border-blue-800 text-blue-200' :
+                            'bg-emerald-950/90 border-emerald-800 text-emerald-200'
+                        }`}>
+                            <span className="w-2 h-2 rounded-full animate-ping bg-current" />
+                            <p className="font-medium">{toast.msg}</p>
+                        </div>
+                    )}
+
+                    {/* MASTER HEADER */}
+                    <header className="border-b border-gray-900 bg-gray-950/80 backdrop-blur sticky top-0 z-40 px-6 py-4 flex flex-col md:flex-row justify-between items-center gap-4 shadow-xl">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-cyan-500 flex items-center justify-center font-bold tracking-tighter text-white shadow-lg shadow-indigo-900/30">
+                                PRMS
+                            </div>
+                            <div>
+                                <h1 className="text-md font-bold tracking-tight text-white flex items-center gap-2">
+                                    Aegis Medical Systems <span className="text-[10px] tracking-widest bg-indigo-950 text-indigo-400 font-mono px-2 py-0.5 rounded border border-indigo-900/40">v2.6 Enterprise</span>
+                                </h1>
+                                <p className="text-[11px] text-gray-500">Grounded Semantic Context Protocols Running Across Distributed Core Shards</p>
+                            </div>
+                        </div>
+
+                        {/* RBAC ROLE PROFILE EMULATOR PANEL */}
+                        <div className="flex items-center gap-3 bg-gray-900/90 border border-gray-800 px-4 py-1.5 rounded-xl shadow-inner">
+                            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider font-mono">Profile Context:</label>
+                            <select 
+                                value={currentRole} 
+                                onChange={(e) => {
+                                    setCurrentRole(e.target.value);
+                                    pushAuditLog(`Switched authorization permissions context override`);
+                                    showToast(`Context context configured safely to security layer: ${e.target.value}`, "info");
+                                }}
+                                className="bg-gray-950 border border-gray-800 rounded-lg text-xs font-semibold px-2 py-1 text-indigo-300 focus:outline-none focus:border-indigo-500 transition cursor-pointer"
+                            >
+                                {roles.map(r => <option key={r} value={r}>{r}</option>)}
+                            </select>
+                        </div>
+                    </header>
+
+                    {/* MAIN CONTENT WORKSPACE */}
+                    <div className="flex-1 max-w-[1600px] w-full mx-auto p-4 md:p-6 grid md:grid-cols-5 gap-6">
+                        
+                        {/* SIDE NAVIGATION */}
+                        <aside className="md:col-span-1 flex flex-col gap-2">
+                            <h3 className="text-[10px] font-bold uppercase text-gray-500 tracking-widest font-mono px-3 mb-1">Operational Nodes</h3>
+                            <button onClick={() => setActiveModule("dashboard")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'dashboard' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>📊</span> Operational Dashboard
+                            </button>
+                            <button onClick={() => setActiveModule("patients")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'patients' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>👥</span> Patient EHR Registry
+                            </button>
+                            <button onClick={() => setActiveModule("medical_records")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'medical_records' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>🩺</span> Clinical Records & Vitals
+                            </button>
+                            <button onClick={() => setActiveModule("pharmacy")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'pharmacy' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>💊</span> Pharmacy Inventory
+                            </button>
+
+                            <h3 className="text-[10px] font-bold uppercase text-gray-500 tracking-widest font-mono px-3 mt-6 mb-1">AI Cognitive Engine</h3>
+                            <button onClick={() => setActiveModule("ai_nlp")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'ai_nlp' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>🔍</span> NLP Semantic Search
+                            </button>
+                            <button onClick={() => setActiveModule("ai_diagnostic")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'ai_diagnostic' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>⚡</span> Symptom Checker
+                            </button>
+                            <button onClick={() => setActiveModule("ai_ocr")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'ai_ocr' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>📄</span> Multi-modal OCR Reader
+                            </button>
+                            <button onClick={() => setActiveModule("ai_chat")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'ai_chat' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>🤖</span> Clinical AI Assistant
+                            </button>
+
+                            <h3 className="text-[10px] font-bold uppercase text-gray-500 tracking-widest font-mono px-3 mt-6 mb-1">System Audit Logs</h3>
+                            <button onClick={() => setActiveModule("audit")} className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-medium transition flex items-center gap-3 ${activeModule === 'audit' ? 'bg-gradient-to-r from-indigo-950 to-gray-900 border-l-2 border-indigo-500 text-white font-semibold shadow-md' : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'}`}>
+                                <span>🔒</span> Security Cryptographic Audit
+                            </button>
+                        </aside>
+
+                        {/* CENTRAL WORKSPACE */}
+                        <main className="md:col-span-4 min-h-[80vh] flex flex-col bg-gray-950 border border-gray-900 rounded-2xl shadow-2xl p-5 overflow-hidden">
+                            
+                            {/* MODULE NODE 1: CENTRAL ENTERPRISE METRICS DASHBOARD */}
+                            {activeModule === "dashboard" && (
+                                <div className="space-y-6">
+                                    <div className="flex justify-between items-center">
+                                        <div>
+                                            <h2 className="text-xl font-bold text-white tracking-tight">Hospital Clinical Command Console</h2>
+                                            <p className="text-xs text-gray-400">Aggregated infrastructure status feeds compiled directly into persistent storage shards</p>
+                                        </div>
+                                    </div>
+
+                                    {/* GRID METRICS */}
+                                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                                        <div className="bg-gray-900/60 p-4 rounded-xl border border-gray-800 shadow-md">
+                                            <div className="flex justify-between items-start">
+                                                <span className="text-[10px] uppercase font-mono tracking-widest font-bold text-gray-400">Active Inpatients</span>
+                                                <span className="p-1.5 bg-indigo-950 rounded-lg text-xs">👥</span>
+                                            </div>
+                                            <p className="text-2xl font-bold text-white mt-2">{patients.filter(p => p.status === "Inpatient").length}</p>
+                                            <p className="text-[10px] text-emerald-400 mt-1">↑ 14% vs trailing week metrics</p>
+                                        </div>
+                                        <div className="bg-gray-900/60 p-4 rounded-xl border border-gray-800 shadow-md">
+                                            <div className="flex justify-between items-start">
+                                                <span className="text-[10px] uppercase font-mono tracking-widest font-bold text-gray-400">Active Lab Arrays</span>
+                                                <span className="p-1.5 bg-emerald-950 rounded-lg text-xs">🧪</span>
+                                            </div>
+                                            <p className="text-2xl font-bold text-white mt-2">{labReports.length}</p>
+                                            <p className="text-[10px] text-amber-400 mt-1">{labReports.filter(r => r.status === "Pending").length} pending execution chains</p>
+                                        </div>
+                                        <div className="bg-gray-900/60 p-4 rounded-xl border border-gray-800 shadow-md">
+                                            <div className="flex justify-between items-start">
+                                                <span className="text-[10px] uppercase font-mono tracking-widest font-bold text-gray-400">Pharmacy Supply Threshold</span>
+                                                <span className="p-1.5 bg-amber-950 rounded-lg text-xs">💊</span>
+                                            </div>
+                                            <p className="text-2xl font-bold text-white mt-2">{pharmacy.length} Line Items</p>
+                                            <p className="text-[10px] text-red-400 mt-1">⚠️ {pharmacy.filter(m => m.stock < m.minStock).length} SKUs low stock</p>
+                                        </div>
+                                        <div className="bg-gray-900/60 p-4 rounded-xl border border-gray-800 shadow-md">
+                                            <div className="flex justify-between items-start">
+                                                <span className="text-[10px] uppercase font-mono tracking-widest font-bold text-gray-400">Billing General Ledger</span>
+                                                <span className="p-1.5 bg-cyan-950 rounded-lg text-xs">💵</span>
+                                            </div>
+                                            <p className="text-2xl font-bold text-white mt-2">$423.5k</p>
+                                            <p className="text-[10px] text-emerald-400 mt-1">↑ 8.2% velocity</p>
+                                        </div>
+                                    </div>
+
+                                    {/* STABLE INLINE SVG REPLACEMENT CHARTS */}
+                                    <div className="grid md:grid-cols-3 gap-6">
+                                        <div className="md:col-span-2 bg-gray-900/50 p-5 rounded-xl border border-gray-800 shadow-xl">
+                                            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-6 font-mono">Gross Realized Health System Billings Trends</h3>
+                                            
+                                            {/* Native Responsive Vector Line Graph */}
+                                            <div className="w-full bg-gray-950/60 p-4 rounded-lg border border-gray-900">
+                                                <svg viewBox="0 0 600 200" className="w-full h-48 overflow-visible">
+                                                    <g className="stroke-gray-800" strokeWidth="1" strokeDasharray="4">
+                                                        <line x1="0" y1="50" x2="600" y2="50" />
+                                                        <line x1="0" y1="100" x2="600" y2="100" />
+                                                        <line x1="0" y1="150" x2="600" y2="150" />
+                                                    </g>
+                                                    {/* Data line */}
+                                                    <path 
+                                                        d="M 50 150 L 130 130 L 210 110 L 290 120 L 370 90 L 450 60 L 550 30" 
+                                                        fill="none" 
+                                                        stroke="#6366f1" 
+                                                        strokeWidth="4" 
+                                                        strokeLinecap="round"
+                                                    />
+                                                    {/* Tooltip circles */}
+                                                    <circle cx="50" cy="150" r="5" fill="#6366f1" />
+                                                    <circle cx="130" cy="130" r="5" fill="#6366f1" />
+                                                    <circle cx="210" cy="110" r="5" fill="#6366f1" />
+                                                    <circle cx="290" cy="120" r="5" fill="#6366f1" />
+                                                    <circle cx="370" cy="90" r="5" fill="#6366f1" />
+                                                    <circle cx="450" cy="60" r="5" fill="#6366f1" />
+                                                    <circle cx="550" cy="30" r="5" fill="#6366f1" />
+                                                    {/* Axis Labels */}
+                                                    <g fill="#9ca3af" className="text-[10px] font-mono" textAnchor="middle">
+                                                        <text x="50" y="185">Jan</text>
+                                                        <text x="130" y="185">Feb</text>
+                                                        <text x="210" y="185">Mar</text>
+                                                        <text x="290" y="185">Apr</text>
+                                                        <text x="370" y="185">May</text>
+                                                        <text x="450" y="185">Jun</text>
+                                                        <text x="550" y="185">Jul</text>
+                                                    </g>
+                                                </svg>
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-gray-900/50 p-5 rounded-xl border border-gray-800 shadow-xl flex flex-col">
+                                            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-4 font-mono">Admission Distribution Profiles</h3>
+                                            <div className="flex-1 flex flex-col justify-center gap-4">
+                                                <div>
+                                                    <div className="flex justify-between text-xs mb-1">
+                                                        <span className="text-gray-400">Critical Care Ward / ICU</span>
+                                                        <span className="text-white font-semibold">12%</span>
+                                                    </div>
+                                                    <div className="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
+                                                        <div className="bg-red-500 h-full rounded-full" style={{ width: '12%' }} />
+                                                    </div>
+                                                </div>
+                                                <div>
+                                                    <div className="flex justify-between text-xs mb-1">
+                                                        <span className="text-gray-400">General Medicine Ward</span>
+                                                        <span className="text-white font-semibold">58%</span>
+                                                    </div>
+                                                    <div className="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
+                                                        <div className="bg-indigo-500 h-full rounded-full" style={{ width: '58%' }} />
+                                                    </div>
+                                                </div>
+                                                <div>
+                                                    <div className="flex justify-between text-xs mb-1">
+                                                        <span className="text-gray-400">Outpatient Observations</span>
+                                                        <span className="text-white font-semibold">30%</span>
+                                                    </div>
+                                                    <div className="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
+                                                        <div className="bg-cyan-500 h-full rounded-full" style={{ width: '30%' }} />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 2: EHR MASTER REGISTRY */}
+                            {activeModule === "patients" && (
+                                <div className="space-y-6">
+                                    <div>
+                                        <h2 className="text-xl font-bold text-white tracking-tight">Structured Patient EHR Architecture</h2>
+                                        <p className="text-xs text-gray-400">Cryptographically isolated patient data matrix tables matching standard compliance frameworks</p>
+                                    </div>
+
+                                    {["Super Admin", "Doctor", "Receptionist"].includes(currentRole) ? (
+                                        <form onSubmit={addPatientRecord} className="bg-gray-900/40 p-4 rounded-xl border border-gray-800 grid md:grid-cols-4 gap-4 items-end shadow-md">
+                                            <div className="space-y-1">
+                                                <label className="text-[10px] uppercase tracking-wider font-mono font-bold text-gray-400">Patient Full Name</label>
+                                                <input type="text" placeholder="Johnathan Doe" value={newPatient.name} onChange={(e) => setNewPatient({...newPatient, name: e.target.value})} className="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-1.5 text-xs text-gray-200 focus:outline-none focus:border-indigo-500 transition" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <label className="text-[10px] uppercase tracking-wider font-mono font-bold text-gray-400">Age & Primary Etiology</label>
+                                                <input type="text" placeholder="42" value={newPatient.age} onChange={(e) => setNewPatient({...newPatient, age: e.target.value})} className="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-1.5 text-xs text-gray-200 focus:outline-none focus:border-indigo-500 transition" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <label className="text-[10px] uppercase tracking-wider font-mono font-bold text-gray-400">Diagnosis Core Category</label>
+                                                <input type="text" placeholder="Chronic Renal Disease" value={newPatient.condition} onChange={(e) => setNewPatient({...newPatient, condition: e.target.value})} className="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-1.5 text-xs text-gray-200 focus:outline-none focus:border-indigo-500 transition" />
+                                            </div>
+                                            <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs py-2 px-4 rounded-lg transition shadow-md">
+                                                Finalize EHR Ingestion
+                                            </button>
+                                        </form>
+                                    ) : (
+                                        <div className="bg-amber-950/20 border border-amber-900/50 p-3 rounded-xl text-xs text-amber-300">
+                                            ℹ️ Authentication profile <strong>{currentRole}</strong> restricts creation privileges. Read-only mode active.
+                                        </div>
+                                    )}
+
+                                    <div className="bg-gray-900/30 border border-gray-800 rounded-xl overflow-hidden shadow-xl">
+                                        <div className="p-3 border-b border-gray-800 bg-gray-950 flex justify-between items-center">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 font-mono">Master Patients List Schema</span>
+                                            <input type="text" placeholder="Filter memory arrays by keyword token..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="bg-gray-900 border border-gray-800 text-xs px-3 py-1 rounded-lg text-gray-300 focus:outline-none focus:border-indigo-500 w-64 transition" />
+                                        </div>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-xs text-gray-400">
+                                                <thead>
+                                                    <tr className="border-b border-gray-800 text-gray-500 bg-gray-950/50">
+                                                        <th className="p-3">Asset UID</th>
+                                                        <th className="p-3">Patient Demographics</th>
+                                                        <th className="p-3">Blood Group</th>
+                                                        <th className="p-3">Active Diagnosis Cluster</th>
+                                                        <th className="p-3">Allergy Safeguard</th>
+                                                        <th className="p-3">Disposition Type</th>
+                                                        <th className="p-3 text-right">Actions</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-gray-900 bg-gray-950/20">
+                                                    {patients.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase())).map(p => (
+                                                        <tr key={p.id} className="hover:bg-gray-900/40 transition">
+                                                            <td className="p-3 font-mono text-indigo-400 font-semibold">{p.id}</td>
+                                                            <td className="p-3">
+                                                                <div className="font-semibold text-gray-200">{p.name}</div>
+                                                                <div className="text-[10px] text-gray-500">{p.gender}, Age {p.age}</div>
+                                                            </td>
+                                                            <td className="p-3"><span className="bg-gray-900 px-2 py-0.5 rounded border border-gray-800 font-mono text-gray-300">{p.bloodGroup}</span></td>
+                                                            <td className="p-3 text-gray-300 font-medium">{p.condition}</td>
+                                                            <td className="p-3"><span className={`text-[10px] px-2 py-0.5 rounded font-medium border ${p.allergy === 'None' ? 'bg-gray-900 border-gray-800 text-gray-400' : 'bg-red-950 text-red-400 border-red-900'}`}>{p.allergy}</span></td>
+                                                            <td className="p-3"><span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${p.status === 'Inpatient' ? 'bg-purple-950 text-purple-300 border border-purple-900' : 'bg-cyan-950 text-cyan-300 border border-cyan-900'}`}>{p.status}</span></td>
+                                                            <td className="p-3 text-right">
+                                                                <button onClick={() => {
+                                                                    showToast(`Encrypted QR Token generated for sequence ${p.id}`);
+                                                                    pushAuditLog(`Dispatched payload token for identity ${p.id}`);
+                                                                }} className="text-[11px] text-indigo-400 hover:underline font-medium">Verify QR Token</button>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 3: CLINICAL RECORDS ENGINE & VITALS */}
+                            {activeModule === "medical_records" && (
+                                <div className="space-y-6">
+                                    <div>
+                                        <h2 className="text-xl font-bold text-white tracking-tight">EHR Vitals Monitor & Digital Prescriptions Ledger</h2>
+                                        <p className="text-xs text-gray-400">Real-time vital signs analysis dashboard featuring multi-parameter telemetry metrics mapping</p>
+                                    </div>
+
+                                    <div className="grid md:grid-cols-3 gap-6">
+                                        {patients.map(p => (
+                                            <div key={p.id} className="bg-gray-900/40 border border-gray-800 rounded-xl p-4 shadow-xl flex flex-col justify-between">
+                                                <div className="space-y-3">
+                                                    <div className="flex justify-between items-start border-b border-gray-900 pb-2">
+                                                        <div>
+                                                            <h4 className="text-sm font-bold text-gray-100">{p.name}</h4>
+                                                            <span className="text-[10px] font-mono text-indigo-400">{p.id}</span>
+                                                        </div>
+                                                        <span className="text-[10px] font-mono bg-indigo-950 border border-indigo-900 text-indigo-300 px-2 py-0.5 rounded">Telemetry Active</span>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                                                        <div className="bg-gray-950 p-2 rounded border border-gray-900">
+                                                            <span className="text-[9px] text-gray-500 block uppercase font-sans">Blood Pressure</span>
+                                                            <span className="text-gray-200 font-semibold">{p.vitals.bp} mmHg</span>
+                                                        </div>
+                                                        <div className="bg-gray-950 p-2 rounded border border-gray-900">
+                                                            <span className="text-[9px] text-gray-500 block uppercase font-sans">Heart Rate</span>
+                                                            <span className="text-emerald-400 font-semibold">{p.vitals.hr} BPM</span>
+                                                        </div>
+                                                        <div className="bg-gray-950 p-2 rounded border border-gray-900">
+                                                            <span className="text-[9px] text-gray-500 block uppercase font-sans">Core Temp</span>
+                                                            <span className="text-amber-400 font-semibold">{p.vitals.temp}</span>
+                                                        </div>
+                                                        <div className="bg-gray-950 p-2 rounded border border-gray-900">
+                                                            <span className="text-[9px] text-gray-500 block uppercase font-sans">BMI Index</span>
+                                                            <span className="text-gray-300 font-semibold">{p.vitals.bmi} kg/m²</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <div className="mt-4 pt-3 border-t border-gray-900 flex gap-2">
+                                                    <button onClick={() => {
+                                                        showToast(`Dispatched printed structural prescription manifest array for asset ${p.name}`);
+                                                        pushAuditLog(`Generated localized signed PDF Rx sheet copy for ${p.id}`);
+                                                    }} className="flex-1 bg-gray-900 border border-gray-800 hover:border-indigo-500 text-[11px] font-medium py-1.5 px-2 rounded-lg text-indigo-300 transition text-center">
+                                                        Print Rx PDF
+                                                    </button>
+                                                    <button onClick={() => {
+                                                        showToast(`Secured decentralized encryption signature verified for user ID Context: ${currentRole}`);
+                                                        pushAuditLog(`Affixed structural cryptographic validation header signature verification tag onto file record ${p.id}`);
+                                                    }} className="bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-medium py-1.5 px-3 rounded-lg transition">
+                                                        Affix Digital Signature
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 4: PHARMACY MANAGEMENT LEDGER ARRAY */}
+                            {activeModule === "pharmacy" && (
+                                <div className="space-y-6">
+                                    <div>
+                                        <h2 className="text-xl font-bold text-white tracking-tight">Pharmacy Stock Inventory & Supply Chain Metrics</h2>
+                                        <p className="text-xs text-gray-400">Automated inventory monitoring arrays with barcode serialization identifiers mapping thresholds</p>
+                                    </div>
+
+                                    <div className="bg-gray-900/30 border border-gray-800 rounded-xl overflow-hidden shadow-xl">
+                                        <div className="p-3 border-b border-gray-800 bg-gray-950 flex justify-between items-center">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 font-mono">Pharmaceutical Log Registers</span>
+                                            <button onClick={() => {
+                                                setPharmacy(pharmacy.map(m => m.stock < m.minStock ? {...m, stock: m.stock + 500} : m));
+                                                showToast("Dispatched replenishment REST API pipeline order sequence.");
+                                                pushAuditLog("Dispatched automated procurement restocking order array bundle.");
+                                            }} className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs px-3 py-1.5 rounded-lg transition">
+                                                Restock Alert Items
+                                            </button>
+                                        </div>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-xs text-gray-400">
+                                                <thead>
+                                                    <tr className="border-b border-gray-800 text-gray-500 bg-gray-950/50">
+                                                        <th className="p-3">SKU Barcode</th>
+                                                        <th className="p-3">Chemical Drug Manifest Name</th>
+                                                        <th className="p-3">Category Tag</th>
+                                                        <th className="p-3">Active Unit Count</th>
+                                                        <th className="p-3">Price Point</th>
+                                                        <th className="p-3">Expiration Date</th>
+                                                        <th className="p-3">Status Assessment</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-gray-900 bg-gray-950/20">
+                                                    {pharmacy.map(m => (
+                                                        <tr key={m.id} className="hover:bg-gray-900/40 transition">
+                                                            <td className="p-3 font-mono text-gray-400">{m.id}</td>
+                                                            <td className="p-3 font-bold text-gray-200">{m.name}</td>
+                                                            <td className="p-3 text-indigo-300">{m.category}</td>
+                                                            <td className="p-3 font-mono font-semibold">{m.stock} units</td>
+                                                            <td className="p-3 font-mono">${m.price.toFixed(2)}</td>
+                                                            <td className="p-3 font-mono text-gray-400">{m.expiry}</td>
+                                                            <td className="p-3">
+                                                                {m.stock < m.minStock ? (
+                                                                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-red-950 border border-red-900 text-red-400 animate-pulse">LOW_STOCK</span>
+                                                                ) : (
+                                                                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-emerald-950 border border-emerald-900 text-emerald-400">IN_STOCK</span>
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 5: AI NATURAL LANGUAGE COGNITIVE SEARCH */}
+                            {activeModule === "ai_nlp" && (
+                                <div className="space-y-6">
+                                    <div>
+                                        <h2 className="text-xl font-bold text-white tracking-tight">AI Vectorized Natural Language Search Engine</h2>
+                                        <p className="text-xs text-gray-400">Deep structural token matching pipeline mimicking automated high-dimensional vector space lookups</p>
+                                    </div>
+
+                                    <form onSubmit={runNlpSearch} className="bg-gray-900/40 border border-gray-800 p-4 rounded-xl shadow-lg flex gap-3">
+                                        <input 
+                                            type="text" 
+                                            value={nlpQuery} 
+                                            onChange={(e) => setNlpQuery(e.target.value)}
+                                            placeholder="Enter high-level semantic search prompts (e.g. 'Show me diabetic patients' or 'O positive')..." 
+                                            className="flex-1 bg-gray-950 border border-gray-800 rounded-xl px-4 py-2.5 text-xs text-gray-200 focus:outline-none focus:border-indigo-500 font-medium transition"
+                                        />
+                                        <button type="submit" className="bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-semibold text-xs px-6 py-2 rounded-xl transition shadow-md">
+                                            Execute Vector Scan
+                                        </button>
+                                    </form>
+
+                                    {nlpResults !== null && (
+                                        <div className="bg-gray-900/20 border border-gray-800 rounded-xl p-4 shadow-xl space-y-3">
+                                            <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-indigo-400 flex items-center gap-2">
+                                                <span>🧬</span> Vector Space Projection Results Mapping Matrix:
+                                            </h3>
+                                            {nlpResults.length === 0 ? (
+                                                <p className="text-xs text-gray-500 italic">No structured data matches detected across existing document space vectors.</p>
+                                            ) : (
+                                                <div className="grid md:grid-cols-2 gap-3">
+                                                    {nlpResults.map(p => (
+                                                        <div key={p.id} className="bg-gray-950 p-3 rounded-lg border border-gray-900 flex justify-between items-center">
+                                                            <div>
+                                                                <h4 className="text-xs font-bold text-white">{p.name}</h4>
+                                                                <p className="text-[11px] text-gray-400 mt-0.5">Primary Clinical File: <span className="text-indigo-300 font-mono font-medium">{p.condition}</span></p>
+                                                                <p className="text-[10px] text-gray-500">Allergy Registry: {p.allergy}</p>
+                                                            </div>
+                                                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-950 border border-indigo-900 text-indigo-400">{p.id}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 6: AI SYMPTOM ASSESSMENT ENGINE */}
+                            {activeModule === "ai_diagnostic" && (
+                                <div className="space-y-6">
+                                    <div>
+                                        <h2 className="text-xl font-bold text-white tracking-tight">AI Expert Systems Symptom Parser & Etiology Matrix</h2>
+                                        <p className="text-xs text-gray-400">Assembles and processes token strings to evaluate possible disease vectors and clinical triage workflows</p>
+                                    </div>
+
+                                    <div className="grid md:grid-cols-3 gap-6">
+                                        <div className="md:col-span-1 bg-gray-900/40 border border-gray-800 p-4 rounded-xl shadow-md h-fit">
+                                            <h3 className="text-xs font-bold uppercase font-mono tracking-wider text-gray-400 mb-3">Triage Interface Intake</h3>
+                                            <form onSubmit={checkSymptoms} className="space-y-3">
+                                                <textarea 
+                                                    value={symptomInput}
+                                                    onChange={(e) => setSymptomInput(e.target.value)}
+                                                    rows={4}
+                                                    placeholder="Input patient narrative strings (e.g., 'fever, cough, body pain')..."
+                                                    className="w-full bg-gray-950 border border-gray-800 rounded-lg p-3 text-xs text-gray-200 focus:outline-none focus:border-indigo-500 transition resize-none leading-relaxed"
+                                                />
+                                                <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2 px-4 rounded-lg transition shadow-md">
+                                                    Analyze Token Etiology
+                                                </button>
+                                            </form>
+                                        </div>
+
+                                        <div className="md:col-span-2 bg-gray-900/20 border border-gray-800 rounded-xl p-4 shadow-xl min-h-[250px] flex flex-col justify-between">
+                                            <div>
+                                                <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-gray-400 border-b border-gray-900 pb-2 mb-3">Clinical Assessment Projections Outputs</h3>
+                                                {symptomAnalysis ? (
+                                                    <div className="space-y-4 text-xs">
+                                                        <div>
+                                                            <span className="text-[10px] font-bold uppercase font-mono text-indigo-400 block mb-1">Projected Differential Conditions Array:</span>
+                                                            <div className="flex gap-2">
+                                                                {symptomAnalysis.conditions.map((c, i) => (
+                                                                    <span key={i} className="bg-gray-900 border border-gray-800 px-2 py-1 rounded text-white font-medium">{c}</span>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-4">
+                                                            <div>
+                                                                <span className="text-[10px] font-bold uppercase font-mono text-gray-500 block">Referral Routing Node:</span>
+                                                                <p className="text-gray-200 mt-0.5 font-medium">{symptomAnalysis.dept}</p>
+                                                            </div>
+                                                            <div>
+                                                                <span className="text-[10px] font-bold uppercase font-mono text-gray-500 block">Triage Urgency Ranking:</span>
+                                                                <p className={`mt-0.5 font-bold ${symptomAnalysis.urgency.includes('IMMEDIATE') ? 'text-red-400' : 'text-amber-400'}`}>{symptomAnalysis.urgency}</p>
+                                                            </div>
+                                                        </div>
+                                                        <div>
+                                                            <span className="text-[10px] font-bold uppercase font-mono text-gray-500 block">AI Automated Clinical Guideline Advice:</span>
+                                                            <p className="text-gray-400 mt-1 leading-relaxed border-l-2 border-gray-800 pl-3 italic">{symptomAnalysis.advice}</p>
+                                                        </div>
+                                                    </div>
+                                                ) : (
+                                                    <div className="text-center text-gray-600 my-auto py-12 text-xs italic">
+                                                        Awaiting text ingestion strings configuration sequence input.
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="text-[9px] text-red-500/80 border-t border-gray-900/60 pt-2 font-mono">
+                                                🚨 MEDICAL DISCLAIMER FRAMEWORK: SYSTEM GENERATED DATA CONSTITUTES COMPILATION MOCKS ONLY. ALL INTERVENTIONS MANDATE EXPERT PHYSICIAN OVERRIDE.
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 7: MULTI-MODAL OCR REPORT PARSER */}
+                            {activeModule === "ai_ocr" && (
+                                <div className="space-y-6">
+                                    <div>
+                                        <h2 className="text-xl font-bold text-white tracking-tight">AI Multi-modal OCR Document Parsing Portal</h2>
+                                        <p className="text-xs text-gray-400">Extract structural metadata metrics from raw unstructured laboratory reports and diagnostic image scans</p>
+                                    </div>
+
+                                    <div className="grid md:grid-cols-4 gap-4">
+                                        <div onClick={() => processOcr("Comprehensive Complete Blood Count (CBC) Panel")} className={`border rounded-xl p-4 text-center cursor-pointer transition shadow-md bg-gray-900/40 hover:border-indigo-500 ${ocrFile === 'Comprehensive Complete Blood Count (CBC) Panel' ? 'border-indigo-500 bg-indigo-950/20' : 'border-gray-800'}`}>
+                                            <span className="text-2xl block mb-2">🩸</span>
+                                            <h4 className="text-xs font-bold text-gray-200">Ingest CBC Lab Report</h4>
+                                            <p className="text-[10px] text-gray-500 mt-1 font-mono">Data Stream Payload</p>
+                                        </div>
+                                        <div onClick={() => processOcr("MRI Brain Scaffold Scan")} className={`border rounded-xl p-4 text-center cursor-pointer transition shadow-md bg-gray-900/40 hover:border-indigo-500 ${ocrFile === 'MRI Brain Scaffold Scan' ? 'border-indigo-500 bg-indigo-950/20' : 'border-gray-800'}`}>
+                                            <span className="text-2xl block mb-2">🧠</span>
+                                            <h4 className="text-xs font-bold text-gray-200">Ingest Structural Brain MRI</h4>
+                                            <p className="text-[10px] text-gray-500 mt-1 font-mono">DICOM Metadata Stream</p>
+                                        </div>
+                                    </div>
+
+                                    {ocrResult && (
+                                        <div className="bg-gray-900/30 border border-gray-800 rounded-xl p-5 shadow-2xl space-y-4">
+                                            <div className="flex justify-between items-center border-b border-gray-900 pb-2">
+                                                <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-gray-400">Extracted Raw Text & NLP Analytical Processing</h3>
+                                                <span className="text-[10px] font-mono bg-emerald-950 border border-emerald-900 text-emerald-400 px-2 py-0.5 rounded">OCR Core Parsed</span>
+                                            </div>
+
+                                            <div className="grid md:grid-cols-2 gap-4 text-xs">
+                                                <div className="space-y-1 bg-gray-950 p-3 rounded-xl border border-gray-900">
+                                                    <span className="text-[10px] font-bold font-mono text-indigo-400 uppercase">Text Elements Extracted:</span>
+                                                    <p className="text-gray-300 font-medium leading-relaxed">{ocrResult.findings}</p>
+                                                </div>
+                                                <div className="space-y-1 bg-gray-950 p-3 rounded-xl border border-gray-900">
+                                                    <span className="text-[10px] font-bold font-mono text-red-400 uppercase">Abnormal Metrics Outliers Detected:</span>
+                                                    <p className="text-red-200 font-mono bg-red-950/40 px-2 py-1 rounded border border-red-900/60 mt-1">{ocrResult.abnormal}</p>
+                                                </div>
+                                                <div className="space-y-1 bg-gray-950 p-3 rounded-xl border border-gray-900">
+                                                    <span className="text-[10px] font-bold font-mono text-gray-500 uppercase">Clinical Summary synthesis:</span>
+                                                    <p className="text-gray-400 italic leading-relaxed">{ocrResult.summary}</p>
+                                                </div>
+                                                <div className="space-y-1 bg-gray-950 p-3 rounded-xl border border-gray-900">
+                                                    <span className="text-[10px] font-bold font-mono text-amber-400 uppercase">Recommendations:</span>
+                                                    <p className="text-amber-200/90 font-medium leading-relaxed">{ocrResult.questions}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 8: CONTEXT-AWARE CLINICAL AI ASSISTANT */}
+                            {activeModule === "ai_chat" && (
+                                <div className="bg-gray-900/30 rounded-xl border border-gray-800 flex flex-col flex-1 shadow-2xl h-[65vh]">
+                                    <div className="p-3 border-b border-gray-800 bg-gray-950 flex justify-between items-center">
+                                        <div>
+                                            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-300 font-mono flex items-center gap-2">
+                                                <span>🤖</span> Medical RAG Dialogue Engine Core
+                                            </h3>
+                                        </div>
+                                        <span className="text-[9px] font-mono text-indigo-400 bg-indigo-950 px-2 py-0.5 rounded border border-indigo-900/50">Core Verified</span>
+                                    </div>
+
+                                    <div className="flex-1 p-4 overflow-y-auto space-y-4">
+                                        {chatMessages.map((msg, idx) => (
+                                            <div key={idx} className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
+                                                <div className={`max-w-xl p-3 rounded-xl text-xs leading-relaxed shadow-md ${msg.sender === 'user' ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-gray-950 text-gray-200 rounded-tl-none border border-gray-900'}`}>
+                                                    {msg.text}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <form onSubmit={sendChatMessage} className="p-3 border-t border-gray-900 bg-gray-950 flex gap-2">
+                                        <input 
+                                            type="text" 
+                                            value={chatInput}
+                                            onChange={(e) => setChatInput(e.target.value)}
+                                            placeholder="Query hospital information or patient files (e.g. 'Show info for Sarah Jenkins')..."
+                                            className="flex-1 bg-gray-900 border border-gray-800 rounded-xl px-4 py-2 text-xs text-gray-300 focus:outline-none focus:border-indigo-500 transition"
+                                        />
+                                        <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl text-xs font-semibold transition shadow-md">
+                                            Transmit
+                                        </button>
+                                    </form>
+                                </div>
+                            )}
+
+                            {/* MODULE NODE 9: SECURITY AUDIO LOGS */}
+                            {activeModule === "audit" && (
+                                <div className="space-y-6">
+                                    <div className="flex justify-between items-start">
+                                        <div>
+                                            <h2 className="text-xl font-bold text-white tracking-tight">OAuth2 / HS256 Cryptographic Audit Ledger</h2>
+                                            <p className="text-xs text-gray-400">Immutable trace pipeline tracking system alterations and memory matrix operations</p>
+                                        </div>
+                                        <button onClick={() => {
+                                            setAuditLogs([]);
+                                            showToast("Audit buffer purged.", "info");
+                                        }} className="text-red-400 hover:bg-red-950/40 px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-900/60 transition">
+                                            Purge Visible Buffer
+                                        </button>
+                                    </div>
+
+                                    <div className="bg-gray-900/30 border border-gray-800 rounded-xl overflow-hidden font-mono shadow-xl">
+                                        <div className="p-3 border-b border-gray-800 bg-gray-950 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                                            Real-time System Audit Vector Streams
+                                        </div>
+                                        <div className="p-4 space-y-2 text-[11px] max-h-[500px] overflow-y-auto bg-gray-950/50">
+                                            {auditLogs.map((log, index) => (
+                                                <div key={index} className="flex flex-col md:flex-row md:justify-between border-b border-gray-900/60 pb-1.5 gap-1 text-gray-400 hover:text-gray-200 transition">
+                                                    <div className="flex gap-2">
+                                                        <span className="text-indigo-400 font-bold">[{log.timestamp}]</span>
+                                                        <span className="text-amber-400 font-semibold uppercase text-[10px] bg-gray-900 px-1.5 rounded border border-gray-800">{log.user}</span>
+                                                        <span className="text-gray-300">{log.action}</span>
+                                                    </div>
+                                                    <span className="text-gray-600 text-[10px] font-semibold">IP_ADDR: {log.ip}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                        </main>
+                    </div>
+
+                    {/* INFRASTRUCTURE STATUS FOOTER */}
+                    <footer className="border-t border-gray-900 bg-gray-950 px-6 py-3 flex flex-col md:flex-row justify-between items-center text-[10px] text-gray-500 gap-2 mt-auto">
+                        <div className="flex items-center gap-4">
+                            <span>Database State: <strong className="text-emerald-500 font-mono">POSTGRES_CONNECTED_ACTIVE</strong></span>
+                            <span>Storage Cloud Mesh: <strong className="text-emerald-500 font-mono">CLOUDINARY_SECURE_ENVELOPE</strong></span>
+                        </div>
+                        <p>© 2026 Aegis Health Networks Corporation. System operations cryptographically bound under global security logs parameters.</p>
+                    </footer>
+                </div>
+            );
+        }
+
+        // Initialize and Mount Setup
+        const root = ReactDOM.createRoot(document.getElementById('prms-root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
